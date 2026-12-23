@@ -1,0 +1,221 @@
+"""Clean Wavefront .obj + .mtl writer for map2obj and bsp2obj with deduplicated verts/UVs/normals."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from .bsp_parser import ParsedBspScene
+from .map_parser import ParsedMapScene
+from .math3d import Vec2, Vec3, fmt_num
+from .textures import TextureResolver
+
+
+@dataclass
+class ObjExportReport:
+    obj_path: Path
+    mtl_path: Path
+    objects_written: int
+    vertices_written: int
+    faces_written: int
+    materials_written: int
+
+    def summary(self) -> str:
+        return (
+            f"Wrote {self.obj_path.name} ({self.objects_written} object(s), "
+            f"{self.vertices_written} verts, {self.faces_written} faces, {self.materials_written} materials)"
+        )
+
+
+def _transform_pos(v: Vec3, z_up_to_y_up: bool) -> Vec3:
+    if z_up_to_y_up:
+        # Quake/Blender Z-up -> standard Wavefront OBJ Y-up (-Z forward)
+        return (v[0], v[2], -v[1])
+    return v
+
+
+def _safe_mtl_name(tex: str) -> str:
+    return (tex or "default").strip().replace("\\", "/").replace(" ", "_")
+
+
+def _write_obj_and_mtl(
+    obj_path: Path,
+    groups: Sequence[Tuple[str, Sequence[Tuple[List[Vec3], List[Vec2], Vec3, str]]]],
+    *,
+    resolver: Optional[TextureResolver] = None,
+    z_up_to_y_up: bool = True,
+    triangulate: bool = False,
+) -> ObjExportReport:
+    obj_path.parent.mkdir(parents=True, exist_ok=True)
+    mtl_path = obj_path.with_suffix(".mtl")
+
+    v_map: Dict[Tuple[int, int, int], int] = {}
+    vt_map: Dict[Tuple[int, int], int] = {}
+    vn_map: Dict[Tuple[int, int, int], int] = {}
+
+    v_list: List[Vec3] = []
+    vt_list: List[Vec2] = []
+    vn_list: List[Vec3] = []
+    materials: Dict[str, str] = {}  # mtl_name -> original texture name
+
+    def _add_v(p: Vec3) -> int:
+        tp = _transform_pos(p, z_up_to_y_up)
+        k = (int(round(tp[0] * 10000.0)), int(round(tp[1] * 10000.0)), int(round(tp[2] * 10000.0)))
+        idx = v_map.get(k)
+        if idx is None:
+            idx = len(v_list) + 1
+            v_map[k] = idx
+            v_list.append(tp)
+        return idx
+
+    def _add_vt(uv: Vec2) -> int:
+        k = (int(round(uv[0] * 100000.0)), int(round(uv[1] * 100000.0)))
+        idx = vt_map.get(k)
+        if idx is None:
+            idx = len(vt_list) + 1
+            vt_map[k] = idx
+            vt_list.append(uv)
+        return idx
+
+    def _add_vn(n: Vec3) -> int:
+        tn = _transform_pos(n, z_up_to_y_up)
+        k = (int(round(tn[0] * 10000.0)), int(round(tn[1] * 10000.0)), int(round(tn[2] * 10000.0)))
+        idx = vn_map.get(k)
+        if idx is None:
+            idx = len(vn_list) + 1
+            vn_map[k] = idx
+            vn_list.append(tn)
+        return idx
+
+    face_sections: List[str] = []
+    total_faces = 0
+    obj_count = 0
+
+    for grp_name, faces in groups:
+        if not faces:
+            continue
+        obj_count += 1
+        face_sections.append(f"o {grp_name}")
+        cur_mtl: Optional[str] = None
+        for verts, uvs, normal, tex in faces:
+            if len(verts) < 3:
+                continue
+            mname = _safe_mtl_name(tex)
+            materials.setdefault(mname, tex)
+            if mname != cur_mtl:
+                face_sections.append(f"usemtl {mname}")
+                cur_mtl = mname
+            n_idx = _add_vn(normal)
+            v_idxs = [_add_v(p) for p in verts]
+            t_idxs = [_add_vt(u) for u in uvs] if len(uvs) == len(verts) else [0] * len(verts)
+
+            if triangulate and len(v_idxs) > 3:
+                for i in range(1, len(v_idxs) - 1):
+                    tri_tokens = [
+                        f"{v_idxs[k]}/{t_idxs[k]}/{n_idx}" if t_idxs[k] else f"{v_idxs[k]}//{n_idx}"
+                        for k in (0, i, i + 1)
+                    ]
+                    face_sections.append("f " + " ".join(tri_tokens))
+                    total_faces += 1
+            else:
+                tokens = [
+                    f"{v_idxs[k]}/{t_idxs[k]}/{n_idx}" if t_idxs[k] else f"{v_idxs[k]}//{n_idx}"
+                    for k in range(len(v_idxs))
+                ]
+                face_sections.append("f " + " ".join(tokens))
+                total_faces += 1
+
+    # Write OBJ
+    obj_lines: List[str] = [
+        "# Exported by mapmodeltools (https://github.com/the-boiler-room/mapmodeltools)",
+        f"mtllib {mtl_path.name}",
+    ]
+    for vx, vy, vz in v_list:
+        obj_lines.append(f"v {fmt_num(vx)} {fmt_num(vy)} {fmt_num(vz)}")
+    for u, v in vt_list:
+        obj_lines.append(f"vt {fmt_num(u)} {fmt_num(v)}")
+    for nx, ny, nz in vn_list:
+        obj_lines.append(f"vn {fmt_num(nx)} {fmt_num(ny)} {fmt_num(nz)}")
+    obj_lines.extend(face_sections)
+    obj_path.write_text("\n".join(obj_lines) + "\n", encoding="utf-8", newline="\n")
+
+    # Write MTL
+    mtl_lines: List[str] = ["# Material library generated by mapmodeltools"]
+    for mname, orig_tex in sorted(materials.items()):
+        mtl_lines.append(f"\nnewmtl {mname}")
+        mtl_lines.append("Ka 0.2 0.2 0.2")
+        mtl_lines.append("Kd 0.8 0.8 0.8")
+        mtl_lines.append("Ks 0.0 0.0 0.0")
+        mtl_lines.append("d 1.0")
+        if resolver is not None:
+            fp = resolver.find_file(orig_tex)
+            if fp is not None:
+                mtl_lines.append(f"map_Kd {fp.as_posix()}")
+    mtl_path.write_text("\n".join(mtl_lines) + "\n", encoding="utf-8", newline="\n")
+
+    return ObjExportReport(
+        obj_path=obj_path,
+        mtl_path=mtl_path,
+        objects_written=obj_count,
+        vertices_written=len(v_list),
+        faces_written=total_faces,
+        materials_written=len(materials),
+    )
+
+
+def map_scene_to_obj(
+    scene: ParsedMapScene,
+    obj_path: Path,
+    *,
+    resolver: Optional[TextureResolver] = None,
+    split_brushes: bool = False,
+    z_up_to_y_up: bool = True,
+    triangulate: bool = False,
+) -> ObjExportReport:
+    groups: List[Tuple[str, List[Tuple[List[Vec3], List[Vec2], Vec3, str]]]] = []
+    ent_counts: Dict[str, int] = {}
+    for ent in scene.entities:
+        if not ent.brushes:
+            continue
+        cnt = ent_counts.get(ent.classname, 0)
+        ent_counts[ent.classname] = cnt + 1
+        tname = ent.properties.get("targetname")
+        base_name = ent.classname if (ent.classname == "worldspawn" and cnt == 0) else (
+            f"{ent.classname}_{tname}" if tname else f"{ent.classname}_{cnt}"
+        )
+        if split_brushes:
+            for bi, br in enumerate(ent.brushes):
+                grp_faces = [(f.verts, f.uvs, f.normal, f.texture) for f in br.faces]
+                groups.append((f"{base_name}_brush_{bi:04d}", grp_faces))
+        else:
+            grp_faces = [(f.verts, f.uvs, f.normal, f.texture) for br in ent.brushes for f in br.faces]
+            groups.append((base_name, grp_faces))
+
+    return _write_obj_and_mtl(
+        obj_path,
+        groups,
+        resolver=resolver,
+        z_up_to_y_up=z_up_to_y_up,
+        triangulate=triangulate,
+    )
+
+
+def bsp_scene_to_obj(
+    scene: ParsedBspScene,
+    obj_path: Path,
+    *,
+    resolver: Optional[TextureResolver] = None,
+    z_up_to_y_up: bool = True,
+    triangulate: bool = False,
+) -> ObjExportReport:
+    groups: List[Tuple[str, List[Tuple[List[Vec3], List[Vec2], Vec3, str]]]] = []
+    for mdl in scene.models:
+        grp_faces = [(f.verts, f.uvs, f.normal, f.texture) for f in mdl.faces]
+        groups.append((mdl.name, grp_faces))
+    return _write_obj_and_mtl(
+        obj_path,
+        groups,
+        resolver=resolver,
+        z_up_to_y_up=z_up_to_y_up,
+        triangulate=triangulate,
+    )

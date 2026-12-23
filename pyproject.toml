@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mapmodeltools"
+version = "0.1.0"
+description = "Complete bidirectional Blender add-on and standalone CLI suite for Kingpin: Life of Crime & Quake 2: blend2map, map/bsp Blender importers, obj2map, map2obj, and bsp2obj."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "The Boiler Room" }]
+keywords = ["blender", "kingpin", "quake2", "trenchbroom", "map", "bsp", "obj2map", "map2obj", "bsp2obj", "ericw-tools", "valve220"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Games/Entertainment",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+]
+
+[project.scripts]
+mapmodeltools = "mapmodeltools.cli:main"
+mapmodeltools-gui = "mapmodeltools.cli:main_gui"
+blend2map = "mapmodeltools.cli:main_blend2map"
+obj2map = "mapmodeltools.cli:main_obj2map"
+map2obj = "mapmodeltools.cli:main_map2obj"
+bsp2obj = "mapmodeltools.cli:main_bsp2obj"
+bsp2map = "mapmodeltools.cli:main_bsp2map"
+
+[tool.setuptools.packages.find]
+include = ["mapmodeltools*"]
+
+[tool.setuptools.package-data]
+mapmodeltools = ["blender_manifest.toml"]

@@ -1,0 +1,12 @@
+schema_version = "1.0.0"
+
+id = "mapmodeltools"
+version = "0.1.0"
+name = "MapModelTools (Kingpin / Quake 2 .map & .bsp Suite)"
+tagline = "Export clean Valve-220 .map brushes and import Kingpin/Quake 2 .map & .bsp levels with exact UVs, Phong groups, and flags"
+maintainer = "The Boiler Room"
+type = "add-on"
+website = "https://github.com/the-boiler-room/mapmodeltools"
+tags = ["Import-Export", "Mesh", "Game Engine"]
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]
