@@ -17,17 +17,13 @@ Zero third-party Python dependencies — pure Python 3.10+ standard library.
 
 ## Installation
 
+> **Just want to download and run it?** Grab the ready-to-use files from [GitHub Releases](https://github.com/the-boiler-room/mapmodeltools/releases) and follow [INSTALL.md](INSTALL.md) (no Python required on Windows).
+
 ### 1. Blender Add-on (Blender 3.6 – 4.3+)
 
-Build the installable add-on zip (or grab it from Releases):
+Download **`mapmodeltools-blender-addon.zip`** from [Releases](https://github.com/the-boiler-room/mapmodeltools/releases) (keep it zipped — do not extract it), or build it from source with `python tools/build_addon_zip.py`.
 
-```bash
-python tools/build_addon_zip.py
-```
-
-Then install `dist/mapmodeltools-blender-addon.zip`:
-
-- **Blender 4.2+:** `Edit -> Preferences -> Get Extensions -> (menu) Install from Disk...` and select `mapmodeltools-blender-addon.zip`.
+- **Blender 4.2+:** `Edit -> Preferences -> Get Extensions -> (menu) Install from Disk...` and select `mapmodeltools-blender-addon.zip` (or drag and drop the `.zip` onto the Blender window).
 - **Blender 3.6 – 4.1:** `Edit -> Preferences -> Add-ons -> Install...`, select `mapmodeltools-blender-addon.zip`, and enable **MapModelTools**.
 
 Once enabled:
@@ -36,15 +32,16 @@ Once enabled:
 - **3D View Sidebar (`N`):** `MapModelTools` tab for worldspawn lighting (`_minlight`, `_minlight_color`, `sky`, fog), format toggles (`Valve 220` / `Standard Q2`), brush decomposition modes, and quick PlayerClip hulls
 - **Material Properties:** `MapModelTools: Kingpin / Q2 Flags` panel with content/surface checkboxes and one-click presets (including **Light Fixture (No Sharp Shadows)** using `CONTENTS_WINDOW`)
 
-### 2. Standalone GUI & CLI Tools
+### 2. Standalone Windows EXE (no Python required)
+
+Download from [Releases](https://github.com/the-boiler-room/mapmodeltools/releases):
+- **`MapModelTools-v0.1.0-win64-GUI.exe`** — single-file desktop converter; double-click to run.
+- **`MapModelTools-v0.1.0-win64-Suite.zip`** — portable folder with the GUI plus `obj2map.exe`, `blend2map.exe`, `map2obj.exe`, `bsp2obj.exe`, `bsp2map.exe`, `mapmodeltools.exe`, the Blender plugin ZIP, and `INSTALL.txt`.
+
+### 3. From Source (Python 3.10+ on Windows / Linux / macOS)
 
 ```bash
 pip install -e .
-```
-
-Launch the standalone GUI:
-
-```bash
 mapmodeltools-gui
 # or without installing:
 python launch_gui.pyw

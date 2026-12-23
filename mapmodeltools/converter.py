@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,7 +85,10 @@ def _run_blender_bridge(
     if exe is None:
         return False, "Could not find Blender executable (install Blender 3.6+ or set Blender Path).", []
 
-    bridge = Path(__file__).resolve().parent / "blender_addon" / "headless_bridge.py"
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        bridge = Path(getattr(sys, "_MEIPASS")) / "mapmodeltools_src" / "mapmodeltools" / "blender_addon" / "headless_bridge.py"
+    else:
+        bridge = Path(__file__).resolve().parent / "blender_addon" / "headless_bridge.py"
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
         json.dump(task_payload, tf)
         task_file = Path(tf.name)
