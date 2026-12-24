@@ -109,10 +109,12 @@ class MeshObject:
     face_uvs: Optional[List[Optional[List[Vec2]]]] = None
     face_mat_indices: Optional[List[int]] = None
     face_smooth: Optional[List[bool]] = None
+    face_brush_ids: Optional[List[int]] = None  # >0 preserves imported .map/.bsp brush boundaries losslessly
     materials: List[MaterialSpec] = field(default_factory=list)
     mode: str = "AUTO"  # AUTO | CONVEX | DECOMPOSE | THICKEN | TERRAIN | HULL
     entity_class: str = "worldspawn"
     entity_kv: Dict[str, str] = field(default_factory=dict)
+    entity_group_key: str = ""  # Internal parent-child bundle key for multi-mesh brush entities
     force_detail: Optional[bool] = None  # True=CONTENTS_DETAIL, False=structural, None=per-material
     shell_thickness: float = 8.0
     terrain_base_pad: float = 32.0
@@ -155,6 +157,7 @@ def weld_and_split_islands(mesh: MeshObject) -> List[List[PolyFace]]:
 
     mats = mesh.materials or [MaterialSpec("default", "common/0_default")]
     poly_faces: List[Tuple[List[int], PolyFace]] = []
+    brush_id_groups: Dict[int, List[PolyFace]] = defaultdict(list)
 
     for fi, f_idxs in enumerate(mesh.faces):
         raw_uvs = mesh.face_uvs[fi] if (mesh.face_uvs and fi < len(mesh.face_uvs)) else None
@@ -162,6 +165,7 @@ def weld_and_split_islands(mesh: MeshObject) -> List[List[PolyFace]]:
         if mat_i < 0 or mat_i >= len(mats):
             mat_i = 0
         smooth = bool(mesh.face_smooth[fi]) if (mesh.face_smooth and fi < len(mesh.face_smooth)) else False
+        bid = int(mesh.face_brush_ids[fi]) if (mesh.face_brush_ids and fi < len(mesh.face_brush_ids)) else 0
 
         # Deduplicate consecutive welded vertices on the polygon
         clean_ids: List[int] = []
@@ -202,31 +206,34 @@ def weld_and_split_islands(mesh: MeshObject) -> List[List[PolyFace]]:
         else:
             uv_proj = box_project_uv(n, scale_u=mesh.uv_fallback_scale, scale_v=mesh.uv_fallback_scale)
 
-        poly_faces.append(
-            (
-                clean_ids,
-                PolyFace(
-                    verts=clean_pts,
-                    uvs=uv_list,
-                    material_idx=mat_i,
-                    smooth=smooth,
-                    is_cap=False,
-                    uv_proj=uv_proj,
-                ),
-            )
+        pface = PolyFace(
+            verts=clean_pts,
+            uvs=uv_list,
+            material_idx=mat_i,
+            smooth=smooth,
+            is_cap=False,
+            uv_proj=uv_proj,
         )
+        if bid > 0:
+            brush_id_groups[bid].append(pface)
+        else:
+            poly_faces.append((clean_ids, pface))
+
+    islands: List[List[PolyFace]] = []
+    for bid in sorted(brush_id_groups):
+        if brush_id_groups[bid]:
+            islands.append(brush_id_groups[bid])
 
     if not poly_faces:
-        return []
+        return islands
 
-    # Connected components by shared welded vertex IDs
+    # Connected components by shared welded vertex IDs (for newly modeled faces without brush_id)
     vert_to_faces: Dict[int, List[int]] = defaultdict(list)
     for pi, (vids, _) in enumerate(poly_faces):
         for vid in vids:
             vert_to_faces[vid].append(pi)
 
     visited: Set[int] = set()
-    islands: List[List[PolyFace]] = []
     for start in range(len(poly_faces)):
         if start in visited:
             continue
@@ -448,9 +455,10 @@ def convex_faces_to_brush(
 
         mat = mats[f.material_idx] if 0 <= f.material_idx < len(mats) else mats[0]
         if f.is_cap:
-            tex = fallback_cap_tex or mat.texture
+            # Internal concave split caps MUST NOT inherit SURF_SKY/WARP/ALPHA/LIGHT/TRANS*!
+            tex = mesh.internal_cap_texture or "common/0_nodraw"
             contents = mat.contents
-            surface = mat.surface | SURF_NODRAW
+            surface = SURF_NODRAW
             val = 0
             uv = box_project_uv(n, scale_u=mesh.uv_fallback_scale, scale_v=mesh.uv_fallback_scale)
         else:

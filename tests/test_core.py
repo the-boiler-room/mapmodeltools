@@ -256,9 +256,145 @@ def test_obj_stl_glb_loaders_and_pak_wal() -> None:
 
         resolver = TextureResolver(gamedir=tmp, extract_cache_dir=tmp / "cache")
         assert resolver.get_size("custom/my_wall") == (64, 32)
+        assert "custom/my_wall" in resolver.list_available_textures("my_wall")
         disp = resolver.get_displayable_image("custom/my_wall")
         assert disp is not None and disp.is_file() and disp.suffix == ".tga"
     print("[PASS] OBJ/STL converters, PAK archive reader & Q2 WAL->TGA decoder")
+
+
+def test_v020_fgd_entities_validator_caps_and_brush_ids() -> None:
+    from mapmodeltools.entity_defs import default_spawn_properties, get_entity_registry
+    from mapmodeltools.fgd import parse_fgd_text
+    from mapmodeltools.flags import (
+        CONTENTS_AREAPORTAL,
+        CONTENTS_CURRENT_90,
+        CONTENTS_DETAIL,
+        CONTENTS_ORIGIN,
+        SURF_ALPHA,
+        SURF_LIGHT,
+        SURF_NODRAW,
+        SURF_SKY,
+        SURF_SNOW_TIN,
+        SURF_WARP,
+        to_i32,
+        to_u32,
+    )
+    from mapmodeltools.validator import validate_entities_and_brushes
+
+    # 1. Signed int32 <-> unsigned uint32 bitmask round-trip including bit 31
+    for bits in (0, 1, CONTENTS_AREAPORTAL | CONTENTS_CURRENT_90, 0x80000000, 0xA0008001, 0xFFFFFFFF):
+        assert to_u32(to_i32(bits)) == bits
+
+    # 2. FGD parser inheritance, choices, flags, negative defaults & concatenated strings
+    sample_fgd = '''
+    @BaseClass = BaseTest [
+        spawnflags(Flags) = [ 256 : "Not in Easy" : 0 ]
+        targetname(target_source) : "Name"
+    ]
+    @PointClass base(BaseTest) size(-16 -16 -24, 16 16 48) color(255 128 0) = custom_boss : "Boss" + " NPC" [
+        moral(choices) : "Moral" : -1 = [ -1 : "Default" 7 : "Psychotic" ]
+        spawnflags(Flags) = [ 2 : "Trigger Spawn" : 1 ]
+    ]
+    '''
+    parsed_fgd = parse_fgd_text(sample_fgd)
+    assert "custom_boss" in parsed_fgd
+    cb = parsed_fgd["custom_boss"]
+    assert cb.description == "Boss NPC"
+    assert cb.bounds == ((-16.0, -16.0, -24.0), (16.0, 16.0, 48.0))
+    assert {f.bit for f in cb.spawnflags} == {2, 256}
+    assert cb.properties["moral"].default == "-1" and len(cb.properties["moral"].choices) == 2
+
+    # 3. Built-in Kingpin & Quake 2 entity registries + safe defaults
+    kp_reg = get_entity_registry("kingpin")
+    q2_reg = get_entity_registry("quake2")
+    assert len(kp_reg) >= 150 and len(q2_reg) >= 100
+    assert default_spawn_properties("dm_cashspawn", "kingpin")["type"] == "cashroll"
+    assert default_spawn_properties("lightflare", "kingpin")["spawnflags"] == "2"
+    assert default_spawn_properties("props_steam_machine", "kingpin")["angles"] == "0 0 1"
+
+    # 4. Internal concave split cap faces MUST NOT inherit SURF_SKY / WARP / LIGHT / ALPHA!
+    pts = [(0.0, 0.0), (128.0, 0.0), (128.0, 48.0), (48.0, 48.0), (48.0, 128.0), (0.0, 128.0)]
+    verts = [(x, y, 0.0) for x, y in pts] + [(x, y, 64.0) for x, y in pts]
+    faces = [[5, 4, 3, 2, 1, 0], [6, 7, 8, 9, 10, 11]]
+    for i in range(6):
+        j = (i + 1) % 6
+        faces.append([i, j, j + 6, i + 6])
+    l_water = MeshObject(
+        name="l_water",
+        verts=verts,
+        faces=faces,
+        materials=[MaterialSpec("water", "cereal/milk_water", (128, 128), CONTENTS_DETAIL, SURF_WARP | SURF_SKY | SURF_LIGHT | SURF_ALPHA, 250)],
+        mode="AUTO",
+    )
+    brushes, _ = decompose_mesh_to_brushes(l_water)
+    assert len(brushes) >= 2
+    cap_faces = [f for b in brushes for f in b.faces if f.surface == SURF_NODRAW and f.texture == "common/0_nodraw"]
+    assert len(cap_faces) >= 1, "Expected clean SURF_NODRAW internal cap on concave split"
+    for cf in cap_faces:
+        assert not (cf.surface & (SURF_WARP | SURF_SKY | SURF_LIGHT | SURF_ALPHA))
+        assert cf.value == 0
+
+    # 5. Structural func_group SURF_SNOW_TIN guard MUST strip tin (no leak bypass!)
+    tin_fg = _make_box_mesh(0, 0, 0, 64, 64, 64)
+    tin_fg.name = "tin_fg"
+    tin_fg.entity_class = "func_group"
+    tin_fg.force_detail = False
+    tin_fg.materials = [MaterialSpec("tin", "metal/tin", (128, 128), 0, SURF_SNOW_TIN, 0)]
+    mtxt, rep = export_scene_to_map_text([tin_fg], [], ExportSettings(game="kingpin"))
+    assert any("SURF_SNOW/tin" in w for w in rep.warnings), f"func_group tin guard failed: {rep.warnings}"
+    assert str(SURF_SNOW_TIN) not in mtxt
+
+    # 6. Multi-mesh parent-child bundle via entity_group_key (func_door_rotating + CONTENTS_ORIGIN -> 1 entity!)
+    door_leaf = _make_box_mesh(0, 0, 0, 64, 8, 96)
+    door_leaf.name = "DoorLeaf"
+    door_leaf.entity_class = "func_door_rotating"
+    door_leaf.entity_kv = {"distance": "90", "targetname": "d1"}
+    door_leaf.entity_group_key = "parent:DoorLeaf"
+    orig_box = _make_box_mesh(-8, -8, 40, 8, 8, 56)
+    orig_box.name = "DoorOrigin"
+    orig_box.entity_class = "func_door_rotating"
+    orig_box.materials = [MaterialSpec("orig", "common/0_origin", (64, 64), CONTENTS_ORIGIN, SURF_NODRAW, 0)]
+    orig_box.entity_group_key = "parent:DoorLeaf"
+    mtxt2, rep2 = export_scene_to_map_text([door_leaf, orig_box], [], ExportSettings(game="kingpin"))
+    assert rep2.brush_entities_written == 1 and rep2.brushes_written == 2
+    parsed2 = parse_map_text(mtxt2)
+    dr_ents = [e for e in parsed2.entities if e.classname == "func_door_rotating"]
+    assert len(dr_ents) == 1 and len(dr_ents[0].brushes) == 2
+
+    # 7. face_brush_ids prevents touching imported brushes from merging into non-manifold thickened slabs!
+    b1 = _make_box_mesh(0, 0, 0, 64, 64, 64)
+    b2 = _make_box_mesh(64, 0, 0, 128, 64, 64)
+    combined_verts = b1.verts + b2.verts
+    combined_faces = b1.faces + [[i + len(b1.verts) for i in f] for f in b2.faces]
+    combined = MeshObject(
+        name="merged_imported",
+        verts=combined_verts,
+        faces=combined_faces,
+        face_brush_ids=[1] * len(b1.faces) + [2] * len(b2.faces),
+        materials=b1.materials,
+        mode="AUTO",
+    )
+    cbrushes, cwarns = decompose_mesh_to_brushes(combined)
+    assert len(cbrushes) == 2 and not any("thickened" in w.lower() for w in cwarns)
+
+    # 8. Validator catches real Kingpin/Q2 traps & passes clean scenes
+    vrep = validate_entities_and_brushes(
+        worldspawn_kv={"_minlight": "55", "_bouncestyled": "1", "message": "Line1\nLine2"},
+        brush_entities=[
+            ("DoorNoOrig", "func_door_rotating", {"target": "missing_ap"}, [("Bad-Tex", 0, 0, 0)]),
+            ("TinWall", "worldspawn", {}, [("metal/roof", 0, SURF_SNOW_TIN, 0)]),
+        ],
+        point_entities=[
+            ("CashBad", "dm_cashspawn", {}),
+            ("FlareBad", "lightflare", {"spawnflags": "0"}),
+            ("SolidEmpty", "func_wall", {}),
+        ],
+        game="kingpin",
+    )
+    codes = {i.code for i in vrep.issues}
+    for exp in ("MINLIGHT_GT_1", "RAW_NEWLINE_MESSAGE", "MISSING_ORIGIN", "BAD_TEX_NAME", "TIN_STRUCTURAL_LEAK", "CASHSPAWN_NO_TYPE", "LIGHTFLARE_HIDDEN", "SOLID_AS_POINT", "BROKEN_TARGET"):
+        assert exp in codes, f"Validator missed {exp}: {codes}"
+    print("[PASS] v0.2.0 FGD parser, entity registry, validator, cap-face flags, func_group tin guard, entity bundling & brush_id round-trip")
 
 
 if __name__ == "__main__":
@@ -267,4 +403,5 @@ if __name__ == "__main__":
     test_convex_concave_thicken_terrain_hull()
     test_map_formats_quark_comments_and_roundtrip()
     test_obj_stl_glb_loaders_and_pak_wal()
+    test_v020_fgd_entities_validator_caps_and_brush_ids()
     print("ALL PURE-PYTHON MAPMODELTOOLS TESTS PASSED!")

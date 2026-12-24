@@ -1,11 +1,13 @@
-"""Blender PropertyGroups for Scene (worldspawn lighting/export), Object, and Material Kingpin/Q2 settings."""
+"""Blender PropertyGroups for Scene (worldspawn/build/filters), Object (unified entity/brush), and Material flags."""
 from __future__ import annotations
 
 import bpy
 from bpy.props import (
     BoolProperty,
+    CollectionProperty,
     EnumProperty,
     FloatProperty,
+    FloatVectorProperty,
     IntProperty,
     StringProperty,
 )
@@ -48,7 +50,43 @@ from ..flags import (
     SURF_WNDW33,
     SURF_WNDW66,
     SURF_WOOD,
+    to_i32,
+    to_u32,
 )
+from .utils import LEGACY_ROLE_TO_CLASS, format_rgb_triplet, parse_rgb_triplet
+
+
+class MMTKeyValueItem(PropertyGroup):
+    key: StringProperty(name="Key", default="")
+    value: StringProperty(name="Value", default="")
+
+
+class MMTValidationIssueItem(PropertyGroup):
+    severity: StringProperty(name="Severity", default="WARNING")
+    code: StringProperty(name="Code", default="")
+    message: StringProperty(name="Message", default="")
+    object_name: StringProperty(name="Object", default="")
+
+
+def _on_overlay_change(self, context) -> None:
+    from .overlays import request_overlay_rebuild
+
+    request_overlay_rebuild(context.scene)
+    for area in (context.screen.areas if context.screen else ()):
+        if area.type == "VIEW_3D":
+            area.tag_redraw()
+
+
+def _on_minlight_color_pick(self, context) -> None:
+    self.minlight_color = format_rgb_triplet(self.minlight_color_picker, as_255=False)
+
+
+def _on_sunlight_color_pick(self, context) -> None:
+    self.sunlight_color = format_rgb_triplet(self.sunlight_color_picker, as_255=False)
+
+
+def _on_fog_color_pick(self, context) -> None:
+    self.fogval = format_rgb_triplet(self.fog_color_picker, as_255=False)
 
 
 class MMTSceneSettings(PropertyGroup):
@@ -59,6 +97,7 @@ class MMTSceneSettings(PropertyGroup):
             ("quake2", "Quake 2 / Q2 Engine", "Quake 2, Q2Pro, Q2Remastered, and other Q2-engine games"),
         ],
         default="kingpin",
+        update=_on_overlay_change,
     )
     map_format: EnumProperty(
         name="Map Format",
@@ -87,22 +126,42 @@ class MMTSceneSettings(PropertyGroup):
     )
     gamedir: StringProperty(
         name="Game / Textures Dir",
-        description="Kingpin/Q2 game root, main/, baseq2/, or textures/ folder (also reads pak*.pak archives!)",
+        description="Kingpin/Q2 game root, main/, baseq2/, or textures/ folder (reads loose files + pak*.pak archives)",
         subtype="DIR_PATH",
         default="",
     )
     ericw_tools_dir: StringProperty(
         name="ericw-tools Dir",
-        description="Optional folder containing qbsp, vis, and light executables (auto-detected from PATH if blank)",
+        description="Optional folder containing qbsp, vis, light & bsputil (auto-detected from PATH if blank)",
         subtype="DIR_PATH",
+        default="",
+    )
+    game_exe: StringProperty(
+        name="Game Executable",
+        description="Optional kingpin_kpx.exe / kingpin.exe / quake2.exe for 1-click Compile & Test",
+        subtype="FILE_PATH",
+        default="",
+    )
+    extra_fgd_path: StringProperty(
+        name="Custom .fgd",
+        description="Optional TrenchBroom .fgd file (e.g. kingpin.fgd, Quake2.fgd, or mod .fgd) merged into entity definitions",
+        subtype="FILE_PATH",
+        default="",
+        update=_on_overlay_change,
+    )
+    last_compiled_bsp: StringProperty(
+        name="Last Compiled BSP",
+        description="Path to most recently compiled .bsp (used by fast bsputil entity-only patching)",
+        subtype="FILE_PATH",
         default="",
     )
     scale: FloatProperty(
         name="Units per Meter",
-        description="Quake units per Blender meter (32 or 64 for metric modeling; 1.0 if modeling directly in Quake units)",
+        description="Quake units per Blender meter (32 for metric modeling; 1.0 if modeling directly in 1:1 Quake units)",
         default=32.0,
         min=0.01,
         max=1024.0,
+        update=_on_overlay_change,
     )
     grid_snap: FloatProperty(
         name="Grid Snap (u)",
@@ -117,103 +176,148 @@ class MMTSceneSettings(PropertyGroup):
         default="common/0_default",
     )
 
-    # Worldspawn lighting & atmosphere keys (transferred cleanly on import <-> export!)
-    sky: StringProperty(
-        name="sky",
-        description="worldspawn 'sky' key (e.g. sr, pv, st, ty, rc, cp, hl, or custom skybox)",
-        default="sr",
-    )
-    map_message: StringProperty(
-        name="message",
-        description="worldspawn 'message' (use \\n for two-line title, e.g. My Level\\nAuthor)",
-        default="",
-    )
-    minlight: StringProperty(
-        name="_minlight",
-        description="worldspawn '_minlight' (0..1 in Q2/Kingpin mode, e.g. 0.08; blank = omit)",
-        default="",
-    )
-    minlight_color: StringProperty(
-        name="_minlight_color",
-        description="worldspawn '_minlight_color' RGB (e.g. '190 210 255' or '0.75 0.82 1.0'; blank = omit)",
-        default="",
-    )
-    sunlight: StringProperty(
-        name="_sunlight",
-        description="worldspawn '_sunlight' directional intensity (blank = omit unless Blender Sun light exists)",
-        default="",
-    )
-    sunlight_color: StringProperty(
-        name="_sunlight_color",
-        description="worldspawn '_sunlight_color' RGB (blank = omit)",
-        default="",
-    )
-    sun_mangle: StringProperty(
-        name="_sun_mangle",
-        description="worldspawn '_sun_mangle' yaw pitch roll (e.g. '45 -60 0'; blank = omit)",
-        default="",
-    )
-    sunlight2: StringProperty(
-        name="_sunlight2",
-        description="worldspawn '_sunlight2' upper dome fill (blank = omit)",
-        default="",
-    )
-    sunlight2_color: StringProperty(
-        name="_sunlight2_color",
-        description="worldspawn '_sunlight2_color' RGB (blank = omit)",
-        default="",
-    )
-    dirt: StringProperty(
-        name="_dirt",
-        description="worldspawn '_dirt' ambient occlusion toggle ('1' or '0'; blank = default)",
-        default="1",
-    )
-    bouncestyled: StringProperty(
-        name="_bouncestyled",
-        description="worldspawn '_bouncestyled' ('0' recommended for Kingpin FPS)",
-        default="0",
-    )
-    fogdensity: StringProperty(
-        name="fogdensity",
-        description="Kingpin OpenGL world fog density (e.g. 0.00025; blank = omit)",
-        default="",
-    )
-    fogval: StringProperty(
-        name="fogval",
-        description="Kingpin OpenGL world fog RGB (e.g. '0.30 0.30 0.35'; blank = omit)",
-        default="",
+    # --- Worldspawn General ---
+    sky: StringProperty(name="sky", description="worldspawn 'sky' skybox set (sr, pv, st, ty, rc, cp, hl, or custom)", default="sr")
+    map_message: StringProperty(name="message", description="worldspawn 'message' (use \\n for two-line title)", default="")
+    gravity: StringProperty(name="gravity", description="World gravity in units/s^2 (blank = 800)", default="")
+    sounds: StringProperty(name="sounds", description="CD music track number (blank = omit)", default="")
+    episode: StringProperty(name="episode", description="Kingpin episode number (SP)", default="")
+    nextmap: StringProperty(name="nextmap", description="Quake 2 DM next map name", default="")
+    skyrotate: StringProperty(name="skyrotate", description="Quake 2 rotating sky speed deg/s", default="")
+    skyaxis: StringProperty(name="skyaxis", description="Quake 2 sky rotation axis 'x y z'", default="")
+
+    # --- Worldspawn Lighting (ericw-tools 2.0) ---
+    minlight: StringProperty(name="_minlight", description="0..1 in Q2/Kingpin mode (e.g. 0.08; >1 washes out map)", default="")
+    minlight_color: StringProperty(name="_minlight_color", description="RGB (e.g. '0.75 0.82 1.0' or '190 210 255')", default="")
+    minlight_color_picker: FloatVectorProperty(name="Pick", subtype="COLOR", size=3, min=0.0, max=1.0, default=(0.8, 0.85, 1.0), update=_on_minlight_color_pick)
+    minlight_dirt: StringProperty(name="_minlight_dirt", description="'1' applies AO to _minlight", default="")
+    sunlight: StringProperty(name="_sunlight", description="Primary directional sun brightness", default="")
+    sunlight_color: StringProperty(name="_sunlight_color", description="Primary sun RGB color", default="")
+    sunlight_color_picker: FloatVectorProperty(name="Pick", subtype="COLOR", size=3, min=0.0, max=1.0, default=(1.0, 0.95, 0.85), update=_on_sunlight_color_pick)
+    sun_mangle: StringProperty(name="_sun_mangle", description="Primary sun 'yaw pitch roll' (e.g. '45 -60 0')", default="")
+    sunlight_penumbra: StringProperty(name="_sunlight_penumbra", description="Soft sun shadow penumbra degrees", default="")
+    sun2: StringProperty(name="_sun2", description="Secondary sun brightness", default="")
+    sun2_color: StringProperty(name="_sun2_color", description="Secondary sun RGB", default="")
+    sun2_mangle: StringProperty(name="_sun2_mangle", description="Secondary sun 'yaw pitch roll'", default="")
+    sunlight2: StringProperty(name="_sunlight2", description="Upper hemisphere sky dome fill", default="")
+    sunlight2_color: StringProperty(name="_sunlight2_color", description="Upper dome RGB", default="")
+    sunlight3: StringProperty(name="_sunlight3", description="Lower hemisphere bounce fill", default="")
+    sunlight3_color: StringProperty(name="_sunlight3_color", description="Lower dome RGB", default="")
+    dirt: StringProperty(name="_dirt", description="Ambient occlusion ('1' recommended)", default="1")
+    dirtscale: StringProperty(name="_dirtscale", description="AO strength multiplier (default 1.0)", default="")
+    dirtdepth: StringProperty(name="_dirtdepth", description="AO trace depth in units (default 128)", default="")
+    dirtgain: StringProperty(name="_dirtgain", description="AO contrast exponent (default 1.0)", default="")
+    bounce: StringProperty(name="_bounce", description="Radiosity bounce ('1' on, '0' off)", default="")
+    bouncescale: StringProperty(name="_bouncescale", description="Bounce brightness multiplier", default="")
+    bouncecolorscale: StringProperty(name="_bouncecolorscale", description="Bounce color saturation (0..1)", default="")
+    bouncestyled: StringProperty(name="_bouncestyled", description="'0' recommended for Kingpin FPS", default="0")
+    anglescale: StringProperty(name="_anglescale", description="Surface incidence angle shading (0..1)", default="")
+    gamma: StringProperty(name="_gamma", description="Lightmap gamma (default 1.0)", default="")
+
+    # --- Worldspawn Fog ---
+    fogdensity: StringProperty(name="fogdensity", description="Kingpin OpenGL fog density (e.g. 0.00025)", default="")
+    fogval: StringProperty(name="fogval", description="Kingpin OpenGL fog RGB (e.g. '0.30 0.30 0.35')", default="")
+    fog_color_picker: FloatVectorProperty(name="Pick", subtype="COLOR", size=3, min=0.0, max=1.0, default=(0.25, 0.28, 0.34), update=_on_fog_color_pick)
+    fogdensity2: StringProperty(name="fogdensity2", description="Legacy 3dfx fog density", default="")
+    fogval2: StringProperty(name="fogval2", description="Legacy 3dfx fog RGB", default="")
+
+    # Arbitrary extra worldspawn keys (lossless round-trip & TrenchBroom parity)
+    worldspawn_kv_items: CollectionProperty(type=MMTKeyValueItem)
+    worldspawn_kv_index: IntProperty(default=0)
+
+    # Export Helpers
+    wrap_skybox: BoolProperty(name="Wrap Sealed Skybox", default=False)
+    skybox_pad: FloatProperty(name="Skybox Padding (u)", default=256.0, min=64.0, max=4096.0)
+    add_default_spawn: BoolProperty(name="Add Default Spawn", default=False)
+    export_lights: BoolProperty(name="Export Blender Lights", default=True)
+    export_empties: BoolProperty(name="Export Entity Empties", default=True)
+
+    # Viewport Overlays & Visibility Filters (TrenchBroom parity)
+    overlay_enabled: BoolProperty(name="Show Overlays", default=True, update=_on_overlay_change)
+    overlay_target_links: BoolProperty(name="Target Arrows", default=True, update=_on_overlay_change)
+    overlay_entity_bounds: BoolProperty(name="Entity Bounds", default=True, update=_on_overlay_change)
+    filter_hide_clip: BoolProperty(name="Hide Clip", default=False)
+    filter_hide_triggers: BoolProperty(name="Hide Triggers", default=False)
+    filter_hide_hint: BoolProperty(name="Hide Hint/Skip", default=False)
+    filter_hide_sky: BoolProperty(name="Hide Sky", default=False)
+    filter_hide_entities: BoolProperty(name="Hide Entities", default=False)
+
+    # UI fold state
+    ui_show_paths: BoolProperty(name="Engine, Format & Paths", default=True)
+    ui_show_ws_general: BoolProperty(name="General", default=True)
+    ui_show_ws_sun: BoolProperty(name="Sun & Sky", default=False)
+    ui_show_ws_ambient: BoolProperty(name="Ambient, Dirt & Bounce", default=False)
+    ui_show_ws_fog: BoolProperty(name="Fog", default=False)
+    ui_show_ws_custom: BoolProperty(name="Custom Worldspawn Keys", default=False)
+    ui_show_helpers: BoolProperty(name="Export Helpers", default=False)
+    ui_show_compiler_props: BoolProperty(name="ericw-tools 2.0 Compiler Keys", default=False)
+    ui_show_entity_kv: BoolProperty(name="Raw Key-Values", default=False)
+    ui_show_mat_contents: BoolProperty(name="Content Flags", default=True)
+    ui_show_mat_surface: BoolProperty(name="Surface Flags", default=True)
+    ui_show_mat_steps: BoolProperty(name="Footstep Audio Flags", default=False)
+    ui_show_mat_currents: BoolProperty(name="Liquid Currents", default=False)
+
+    # Edit Mode quick controls
+    uv_nudge_step: IntProperty(name="Nudge (px)", default=8, min=1, max=256)
+    face_preset: EnumProperty(
+        name="Face Preset",
+        items=[(k, p.label, p.description) for k, p in KINGPIN_MATERIAL_PRESETS.items()],
+        default="NODRAW",
     )
 
-    wrap_skybox: BoolProperty(
-        name="Wrap Sealed Skybox",
-        description="Enclose exported geometry in 6 structural SURF_SKY slabs so qbsp -leaktest succeeds immediately",
-        default=False,
-    )
-    skybox_pad: FloatProperty(
-        name="Skybox Padding (u)",
-        default=256.0,
-        min=64.0,
-        max=4096.0,
-    )
-    add_default_spawn: BoolProperty(
-        name="Add Default Spawn",
-        description="Add info_player_start & info_player_deathmatch if no spawn empties exist in the scene",
-        default=False,
-    )
-    export_lights: BoolProperty(
-        name="Export Blender Lights",
-        description="Convert Blender Point/Spot/Sun lights into Kingpin/Q2 light entities & worldspawn _sunlight",
-        default=True,
-    )
-    export_empties: BoolProperty(
-        name="Export Entity Empties",
-        description="Convert Blender Empties into Kingpin/Q2 point entities",
-        default=True,
-    )
+    # Live Validation results
+    validation_items: CollectionProperty(type=MMTValidationIssueItem)
+    validation_index: IntProperty(default=0)
+    validation_summary: StringProperty(default="")
+
+
+def _on_legacy_brush_role_update(self, context) -> None:
+    role = self.brush_role
+    if role == "STRUCTURAL":
+        self.classname = "worldspawn"
+        self.is_structural = True
+    elif role == "DETAIL":
+        self.classname = "worldspawn"
+        self.is_structural = False
+    elif role == "PLAYERCLIP":
+        self.classname = "worldspawn"
+        self.is_structural = False
+    elif role == "CUSTOM":
+        if self.custom_classname.strip():
+            self.classname = self.custom_classname.strip()
+    elif role in LEGACY_ROLE_TO_CLASS:
+        self.classname = LEGACY_ROLE_TO_CLASS[role]
+
+
+def _on_legacy_custom_cls_update(self, context) -> None:
+    if self.custom_classname.strip():
+        self.classname = self.custom_classname.strip()
 
 
 class MMTObjectSettings(PropertyGroup):
     export_enabled: BoolProperty(name="Include in Export", default=True)
+
+    # Unified TrenchBroom Entity model (shared across MESH, EMPTY, LIGHT!)
+    classname: StringProperty(
+        name="Classname",
+        description="Kingpin / Quake 2 entity classname (e.g. worldspawn, func_detail, func_door_rotating, info_player_start, light)",
+        default="",
+        update=_on_overlay_change,
+    )
+    is_structural: BoolProperty(
+        name="Structural (Sealing)",
+        description="Seal map hull and split VIS portals (uncheck for fast-VIS detail brushwork)",
+        default=False,
+    )
+    spawnflags: IntProperty(
+        name="Spawnflags",
+        description="Entity spawnflags bitmask (managed via schema checkboxes)",
+        default=0,
+    )
+    kv_items: CollectionProperty(type=MMTKeyValueItem)
+    kv_index: IntProperty(default=0)
+
+    # Mesh brush conversion controls
     decompose_mode: EnumProperty(
         name="Brush Mode",
         items=[
@@ -226,48 +330,14 @@ class MMTObjectSettings(PropertyGroup):
         ],
         default="AUTO",
     )
-    brush_role: EnumProperty(
-        name="Role / Entity",
+    phong_mode: EnumProperty(
+        name="Phong Smoothing",
         items=[
-            ("DETAIL", "World Detail (Default)", "worldspawn with CONTENTS_DETAIL (fast vis, recommended for architecture)"),
-            ("STRUCTURAL", "World Structural (Sealing)", "Sealing structural worldspawn brush (use for outer hulls/walls)"),
-            ("PLAYERCLIP", "PlayerClip Volume", "Invisible player collision brush (common/0_clip + CONTENTS_PLAYERCLIP)"),
-            ("FUNC_DETAIL", "func_detail", "ericw-tools func_detail entity"),
-            ("FUNC_DETAIL_ILLUSIONARY", "func_detail_illusionary", "Non-solid visual detail entity"),
-            ("FUNC_WALL", "func_wall", "Solid inline BSP brush entity"),
-            ("FUNC_DOOR", "func_door", "Sliding door brush entity"),
-            ("FUNC_DOOR_ROTATING", "func_door_rotating", "Hinged rotating door (add an origin brush!)"),
-            ("FUNC_ROTATING", "func_rotating", "Continuously rotating brush entity"),
-            ("TRIGGER_PUSH", "trigger_push", "Jump pad / current push trigger volume"),
-            ("TRIGGER_HURT", "trigger_hurt", "Damage trigger volume"),
-            ("CUSTOM", "Custom Classname", "Use the Custom Classname field below"),
+            ("AUTO", "Auto (Smooth Faces)", "Enable _phong 1 when faces are smooth-shaded (protects against flat Auto Smooth modifiers)"),
+            ("ON", "Always Smooth (_phong 1)", "Force ericw-tools _phong 1 smoothing on this object"),
+            ("OFF", "Always Flat (_phong 0)", "Force flat faceted shading regardless of Blender smooth flags"),
         ],
-        default="DETAIL",
-    )
-    custom_classname: StringProperty(
-        name="Custom Classname",
-        description="Explicit Kingpin/Q2 entity classname (for mesh brush entities or Empty point entities)",
-        default="",
-    )
-    custom_kv_json: StringProperty(
-        name="Extra KeyValues",
-        description="Semicolon-separated key=value pairs (e.g. targetname=door1; speed=120; _minlight=0.15)",
-        default="",
-    )
-    obj_minlight: StringProperty(
-        name="_minlight",
-        description="Per-entity/group '_minlight' override (e.g. 0.15; blank = inherit world)",
-        default="",
-    )
-    obj_minlight_color: StringProperty(
-        name="_minlight_color",
-        description="Per-entity/group '_minlight_color' RGB override (blank = inherit)",
-        default="",
-    )
-    obj_shadow: StringProperty(
-        name="_shadow",
-        description="ericw-tools '_shadow' override ('-1' = no cast shadow, '1' = cast; blank = default)",
-        default="",
+        default="AUTO",
     )
     shell_thickness: FloatProperty(name="Shell Thickness (u)", default=8.0, min=1.0, max=256.0)
     terrain_base_pad: FloatProperty(name="Terrain Base Depth (u)", default=32.0, min=4.0, max=512.0)
@@ -275,6 +345,32 @@ class MMTObjectSettings(PropertyGroup):
     phong_group: IntProperty(name="Phong Group (0=Auto)", default=0, min=0, max=65535)
     use_uvs: BoolProperty(name="Use Blender UV Map", default=True)
     uv_fallback_scale: FloatProperty(name="Box UV Scale", default=1.0, min=0.01, max=64.0)
+
+    # Legacy v0.1.0 properties (preserved for 100% backwards compatibility with existing .blend files & scripts!)
+    brush_role: EnumProperty(
+        name="Role / Entity",
+        items=[
+            ("DETAIL", "World Detail (Default)", "worldspawn with CONTENTS_DETAIL"),
+            ("STRUCTURAL", "World Structural (Sealing)", "Sealing structural worldspawn brush"),
+            ("PLAYERCLIP", "PlayerClip Volume", "Invisible player collision brush (common/0_clip + CONTENTS_PLAYERCLIP)"),
+            ("FUNC_DETAIL", "func_detail", "ericw-tools func_detail entity"),
+            ("FUNC_DETAIL_ILLUSIONARY", "func_detail_illusionary", "Non-solid visual detail entity"),
+            ("FUNC_WALL", "func_wall", "Solid inline BSP brush entity"),
+            ("FUNC_DOOR", "func_door", "Sliding door brush entity"),
+            ("FUNC_DOOR_ROTATING", "func_door_rotating", "Hinged rotating door (add a child origin brush!)"),
+            ("FUNC_ROTATING", "func_rotating", "Continuously rotating brush entity"),
+            ("TRIGGER_PUSH", "trigger_push", "Jump pad / current push trigger volume"),
+            ("TRIGGER_HURT", "trigger_hurt", "Damage trigger volume"),
+            ("CUSTOM", "Custom Classname", "Use the Classname field"),
+        ],
+        default="DETAIL",
+        update=_on_legacy_brush_role_update,
+    )
+    custom_classname: StringProperty(name="Custom Classname", default="", update=_on_legacy_custom_cls_update)
+    custom_kv_json: StringProperty(name="Legacy Extra KVs", default="")
+    obj_minlight: StringProperty(name="_minlight", default="")
+    obj_minlight_color: StringProperty(name="_minlight_color", default="")
+    obj_shadow: StringProperty(name="_shadow", default="")
 
 
 class MMTMaterialSettings(PropertyGroup):
@@ -290,46 +386,64 @@ class MMTMaterialSettings(PropertyGroup):
     )
     light_value: IntProperty(name="Surface Light Value", default=0, min=0, max=20000)
 
-    # Content flags
-    c_detail: BoolProperty(name="Detail", default=True)
-    c_window: BoolProperty(name="Window (No Sharp Shadow)", default=False, description="Light-passing non-sealing solid — eliminates harsh shadows on light fixture housings")
-    c_translucent: BoolProperty(name="Translucent", default=False)
-    c_playerclip: BoolProperty(name="PlayerClip", default=False)
-    c_monsterclip: BoolProperty(name="MonsterClip", default=False)
-    c_water: BoolProperty(name="Water", default=False)
-    c_mist: BoolProperty(name="Mist", default=False)
-    c_fence: BoolProperty(name="Fence", default=False)
-    c_lava: BoolProperty(name="Lava", default=False)
-    c_slime: BoolProperty(name="Slime", default=False)
-    c_origin: BoolProperty(name="Origin", default=False)
-    c_ladder: BoolProperty(name="Ladder", default=False)
+    # Unified 32-bit flag storage (supports ALL 32 TrenchBroom content & surface bits cleanly!)
+    contents_bits: IntProperty(name="Content Flags Mask", default=to_i32(CONTENTS_DETAIL))
+    surface_bits: IntProperty(name="Surface Flags Mask", default=0)
+    flags_v2_init: BoolProperty(name="Flags V2 Initialized", default=True)
 
-    # Surface flags
-    s_light: BoolProperty(name="Light", default=False)
-    s_slick: BoolProperty(name="Slick", default=False)
-    s_sky: BoolProperty(name="Sky", default=False)
-    s_warp: BoolProperty(name="Warp", default=False)
-    s_flowing: BoolProperty(name="Flowing", default=False)
-    s_trans33: BoolProperty(name="Trans 33%", default=False)
-    s_trans66: BoolProperty(name="Trans 66%", default=False)
-    s_alpha: BoolProperty(name="Alpha (RGBA)", default=False)
-    s_wndw33: BoolProperty(name="Window Refl 33%", default=False)
-    s_wndw66: BoolProperty(name="Window Refl 66%", default=False)
-    s_translight: BoolProperty(name="Trans Light (MH11+/KPX)", default=False)
-    s_nodraw: BoolProperty(name="NoDraw", default=False)
-    s_hint: BoolProperty(name="Hint", default=False)
-    s_skip: BoolProperty(name="Skip", default=False)
-    s_specular: BoolProperty(name="Specular", default=False)
-    s_concrete: BoolProperty(name="Concrete", default=False)
-    s_metal: BoolProperty(name="Metal", default=False)
-    s_metal_l: BoolProperty(name="Metal Light", default=False)
-    s_wood: BoolProperty(name="Wood", default=False)
-    s_tile: BoolProperty(name="Tile", default=False)
-    s_gravel: BoolProperty(name="Gravel", default=False)
-    s_fabric: BoolProperty(name="Fabric", default=False)
-    s_water_step: BoolProperty(name="Water Step", default=False)
+    # Legacy v0.1.0 BoolProperty fallbacks (read only if an old v0.1.0 .blend opens before flags_v2_init)
+    c_detail: BoolProperty(default=True, options={"HIDDEN"})
+    c_window: BoolProperty(default=False, options={"HIDDEN"})
+    c_translucent: BoolProperty(default=False, options={"HIDDEN"})
+    c_playerclip: BoolProperty(default=False, options={"HIDDEN"})
+    c_monsterclip: BoolProperty(default=False, options={"HIDDEN"})
+    c_water: BoolProperty(default=False, options={"HIDDEN"})
+    c_mist: BoolProperty(default=False, options={"HIDDEN"})
+    c_fence: BoolProperty(default=False, options={"HIDDEN"})
+    c_lava: BoolProperty(default=False, options={"HIDDEN"})
+    c_slime: BoolProperty(default=False, options={"HIDDEN"})
+    c_origin: BoolProperty(default=False, options={"HIDDEN"})
+    c_ladder: BoolProperty(default=False, options={"HIDDEN"})
+    s_light: BoolProperty(default=False, options={"HIDDEN"})
+    s_slick: BoolProperty(default=False, options={"HIDDEN"})
+    s_sky: BoolProperty(default=False, options={"HIDDEN"})
+    s_warp: BoolProperty(default=False, options={"HIDDEN"})
+    s_flowing: BoolProperty(default=False, options={"HIDDEN"})
+    s_trans33: BoolProperty(default=False, options={"HIDDEN"})
+    s_trans66: BoolProperty(default=False, options={"HIDDEN"})
+    s_alpha: BoolProperty(default=False, options={"HIDDEN"})
+    s_wndw33: BoolProperty(default=False, options={"HIDDEN"})
+    s_wndw66: BoolProperty(default=False, options={"HIDDEN"})
+    s_translight: BoolProperty(default=False, options={"HIDDEN"})
+    s_nodraw: BoolProperty(default=False, options={"HIDDEN"})
+    s_hint: BoolProperty(default=False, options={"HIDDEN"})
+    s_skip: BoolProperty(default=False, options={"HIDDEN"})
+    s_specular: BoolProperty(default=False, options={"HIDDEN"})
+    s_concrete: BoolProperty(default=False, options={"HIDDEN"})
+    s_metal: BoolProperty(default=False, options={"HIDDEN"})
+    s_metal_l: BoolProperty(default=False, options={"HIDDEN"})
+    s_wood: BoolProperty(default=False, options={"HIDDEN"})
+    s_tile: BoolProperty(default=False, options={"HIDDEN"})
+    s_gravel: BoolProperty(default=False, options={"HIDDEN"})
+    s_fabric: BoolProperty(default=False, options={"HIDDEN"})
+    s_water_step: BoolProperty(default=False, options={"HIDDEN"})
 
     def contents_mask(self) -> int:
+        if "contents_bits" in self or self.flags_v2_init:
+            # Check if a legacy v0.1.0 scene mutated c_* without touching contents_bits
+            if "contents_bits" not in self and any(k.startswith("c_") for k in self.keys()):
+                return self._legacy_contents_mask()
+            return to_u32(self.contents_bits)
+        return self._legacy_contents_mask()
+
+    def surface_mask(self) -> int:
+        if "surface_bits" in self or self.flags_v2_init:
+            if "surface_bits" not in self and any(k.startswith("s_") for k in self.keys()):
+                return self._legacy_surface_mask()
+            return to_u32(self.surface_bits)
+        return self._legacy_surface_mask()
+
+    def _legacy_contents_mask(self) -> int:
         m = 0
         for attr, bit in (
             ("c_detail", CONTENTS_DETAIL),
@@ -349,7 +463,7 @@ class MMTMaterialSettings(PropertyGroup):
                 m |= bit
         return m
 
-    def surface_mask(self) -> int:
+    def _legacy_surface_mask(self) -> int:
         m = 0
         for attr, bit in (
             ("s_light", SURF_LIGHT),
@@ -382,50 +496,18 @@ class MMTMaterialSettings(PropertyGroup):
 
     def apply_masks(self, contents: int, surface: int, value: int = 0) -> None:
         self.light_value = max(0, int(value))
-        for attr, bit in (
-            ("c_detail", CONTENTS_DETAIL),
-            ("c_window", CONTENTS_WINDOW),
-            ("c_translucent", CONTENTS_TRANSLUCENT),
-            ("c_playerclip", CONTENTS_PLAYERCLIP),
-            ("c_monsterclip", CONTENTS_MONSTERCLIP),
-            ("c_water", CONTENTS_WATER),
-            ("c_mist", CONTENTS_MIST),
-            ("c_fence", CONTENTS_FENCE),
-            ("c_lava", CONTENTS_LAVA),
-            ("c_slime", CONTENTS_SLIME),
-            ("c_origin", CONTENTS_ORIGIN),
-            ("c_ladder", CONTENTS_LADDER),
-        ):
-            setattr(self, attr, bool(contents & bit))
-        for attr, bit in (
-            ("s_light", SURF_LIGHT),
-            ("s_slick", SURF_SLICK),
-            ("s_sky", SURF_SKY),
-            ("s_warp", SURF_WARP),
-            ("s_flowing", SURF_FLOWING),
-            ("s_trans33", SURF_TRANS33),
-            ("s_trans66", SURF_TRANS66),
-            ("s_alpha", SURF_ALPHA),
-            ("s_wndw33", SURF_WNDW33),
-            ("s_wndw66", SURF_WNDW66),
-            ("s_translight", SURF_TRANSLIGHT),
-            ("s_nodraw", SURF_NODRAW),
-            ("s_hint", SURF_HINT),
-            ("s_skip", SURF_SKIP),
-            ("s_specular", SURF_SPECULAR),
-            ("s_concrete", SURF_CONCRETE),
-            ("s_metal", SURF_METAL),
-            ("s_metal_l", SURF_METAL_L),
-            ("s_wood", SURF_WOOD),
-            ("s_tile", SURF_TILE),
-            ("s_gravel", SURF_GRAVEL),
-            ("s_fabric", SURF_FABRIC),
-            ("s_water_step", SURF_WATER),
-        ):
-            setattr(self, attr, bool(surface & bit))
+        self.contents_bits = to_i32(contents)
+        self.surface_bits = to_i32(surface)
+        self.flags_v2_init = True
 
 
-CLASSES = (MMTSceneSettings, MMTObjectSettings, MMTMaterialSettings)
+CLASSES = (
+    MMTKeyValueItem,
+    MMTValidationIssueItem,
+    MMTSceneSettings,
+    MMTObjectSettings,
+    MMTMaterialSettings,
+)
 
 
 def register_props() -> None:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mapmodeltools"
-version = "0.1.0"
+version = "0.2.0"
 description = "Complete bidirectional Blender add-on and standalone CLI suite for Kingpin: Life of Crime & Quake 2: blend2map, map/bsp Blender importers, obj2map, map2obj, and bsp2obj."
 readme = "README.md"
 license = { file = "LICENSE" }

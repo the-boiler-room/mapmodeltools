@@ -12,6 +12,7 @@ from .bsp_parser import parse_bsp_file
 from .converter import ConvertOptions, convert_file
 from .loaders import load_mesh_file
 from .map_parser import parse_map_file
+from .validator import validate_map_file
 
 
 def find_blender_executable(explicit: Optional[str] = None) -> Optional[Path]:
@@ -167,6 +168,20 @@ def _run_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_validate(args: argparse.Namespace) -> int:
+    p = Path(args.input).resolve()
+    if not p.is_file():
+        print(f"ERROR: File not found: {p}", file=sys.stderr)
+        return 2
+    fgd_p = Path(args.fgd).resolve() if getattr(args, "fgd", None) else None
+    rep = validate_map_file(p, game=args.game, extra_fgd_path=fgd_p)
+    print(f"Validate {p.name} ({args.game}): {rep.summary()}")
+    for iss in rep.issues:
+        obj_tag = f" [{iss.object_name}]" if iss.object_name else ""
+        print(f"  [{iss.severity}] {iss.code}{obj_tag}: {iss.message}")
+    return 0 if rep.ok else 1
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="mapmodeltools",
@@ -192,6 +207,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_info = sub.add_parser("info", help="Inspect entities, brushes, faces, models, and lighting keys.")
     p_info.add_argument("input", help="File to inspect (.map, .bsp, .obj, .stl, .glb).")
     p_info.set_defaults(func=_run_info)
+
+    p_val = sub.add_parser("validate", help="Pre-flight validate a Kingpin / Q2 .map file.")
+    p_val.add_argument("input", help=".map file to validate.")
+    p_val.add_argument("--game", choices=["kingpin", "quake2"], default="kingpin")
+    p_val.add_argument("--fgd", default=None, help="Optional custom TrenchBroom .fgd file.")
+    p_val.set_defaults(func=_run_validate)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

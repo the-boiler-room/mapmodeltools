@@ -324,6 +324,49 @@ class TextureResolver:
         self._display_cache[key] = out
         return out
 
+    def list_available_textures(self, query: str = "", limit: int = 500) -> List[str]:
+        """List normalized lowercase texture names across loose textures/ folders and pak*.pak archives."""
+        q = (query or "").strip().lower()
+        found: set[str] = set()
+        exts = set(self.SEARCH_EXTS)
+
+        for root in self.roots:
+            if not root.is_dir():
+                continue
+            try:
+                for fp in root.rglob("*"):
+                    if not fp.is_file():
+                        continue
+                    if fp.suffix.lower() not in exts:
+                        continue
+                    rel = fp.relative_to(root).as_posix().lower()
+                    stem = rel[: -len(fp.suffix)]
+                    if stem.endswith("_n"):
+                        continue
+                    if not q or q in stem:
+                        found.add(stem)
+            except OSError:
+                continue
+
+        for pak in self.paks:
+            for rel in pak.entries:
+                if not rel.startswith("textures/"):
+                    continue
+                sub = rel[len("textures/") :]
+                dot = sub.rfind(".")
+                if dot <= 0:
+                    continue
+                ext = sub[dot:].lower()
+                if ext not in exts:
+                    continue
+                stem = sub[:dot].lower()
+                if stem.endswith("_n"):
+                    continue
+                if not q or q in stem:
+                    found.add(stem)
+
+        return sorted(found)[: max(1, int(limit))]
+
     def copy_textures_to(self, texture_names: Sequence[str], dest_textures_root: Path) -> Dict[str, Path]:
         """Copy/extract referenced textures into a portable output textures/ folder (returns name -> dest Path)."""
         copied: Dict[str, Path] = {}

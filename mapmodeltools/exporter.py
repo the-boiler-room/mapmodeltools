@@ -64,6 +64,8 @@ def export_scene_to_map_text(
     all_warnings: List[str] = []
     next_auto_pg = 100
     grouped_brush_entities: Dict[Tuple[str, Tuple[Tuple[str, str], ...]], List[ConvexBrush]] = {}
+    parent_bundled_entities: Dict[str, Tuple[str, Dict[str, str], List[ConvexBrush]]] = {}
+    parent_bundle_order: List[str] = []
 
     total_brushes = 0
     total_faces = 0
@@ -79,10 +81,12 @@ def export_scene_to_map_text(
                 face_uvs=mesh.face_uvs,
                 face_mat_indices=mesh.face_mat_indices,
                 face_smooth=mesh.face_smooth,
+                face_brush_ids=mesh.face_brush_ids,
                 materials=mesh.materials,
                 mode=mesh.mode,
                 entity_class=mesh.entity_class,
                 entity_kv=dict(mesh.entity_kv),
+                entity_group_key=mesh.entity_group_key,
                 force_detail=mesh.force_detail,
                 shell_thickness=mesh.shell_thickness,
                 terrain_base_pad=mesh.terrain_base_pad,
@@ -109,18 +113,31 @@ def export_scene_to_map_text(
                 phong_brushes += 1
 
         cls = (mesh.entity_class or "worldspawn").strip() or "worldspawn"
-        if cls == "worldspawn":
+        gkey = (mesh.entity_group_key or "").strip()
+        if gkey and cls != "worldspawn":
+            if gkey not in parent_bundled_entities:
+                parent_bundled_entities[gkey] = (cls, dict(mesh.entity_kv), list(brushes))
+                parent_bundle_order.append(gkey)
+            else:
+                b_cls, b_kv, b_list = parent_bundled_entities[gkey]
+                # Merge any extra keys without overwriting root keys
+                for mk, mv in mesh.entity_kv.items():
+                    b_kv.setdefault(mk, mv)
+                b_list.extend(brushes)
+        elif cls == "worldspawn":
             doc.world_brushes.extend(brushes)
         else:
             # Keep distinct non-world entities separate if they have unique targetname or per-object entity
             kv = dict(mesh.entity_kv)
-            if cls in ("func_detail", "func_detail_illusionary", "func_detail_wall", "func_group"):
+            if cls in ("func_detail", "func_detail_illusionary", "func_detail_wall", "func_detail_fence", "func_group"):
                 key = (cls, tuple(sorted(kv.items())))
                 grouped_brush_entities.setdefault(key, []).extend(brushes)
             else:
                 # Movers/triggers (func_door, func_rotating, trigger_*, func_wall) get their own entity!
                 doc.brush_entities.append((cls, kv, brushes))
 
+    for gkey in parent_bundle_order:
+        doc.brush_entities.append(parent_bundled_entities[gkey])
     for (cls, kv_items), b_list in grouped_brush_entities.items():
         doc.brush_entities.append((cls, dict(kv_items), b_list))
 

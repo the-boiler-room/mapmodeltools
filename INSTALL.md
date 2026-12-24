@@ -9,11 +9,11 @@ MapModelTools converts levels and models back and forth between **Blender**, **W
 From the [GitHub Releases](https://github.com/the-boiler-room/mapmodeltools/releases) page, grab whichever matches what you want:
 
 1. **Blender plugin only:** `mapmodeltools-blender-addon.zip`
-   - Adds `.map` and `.bsp` import/export plus Kingpin/Quake 2 material flags and worldspawn lighting controls inside Blender 3.6–4.3+.
+   - Adds full TrenchBroom-parity Kingpin & Quake 2 level authoring (Entity & Brush Inspector, Edit-Mode Face & UV Inspector, PAK Texture Browser, GPU target/bounds overlays, visibility filters, level helpers, validator, leak `.pts` loader, and `.map`/`.bsp` import & export) inside Blender 3.6–4.3+.
    - **Do not unzip this file** — Blender installs the `.zip` directly.
-2. **Standalone Windows app (single EXE):** `MapModelTools-v0.1.0-win64-GUI.exe`
-   - Double-click to run the visual converter on Windows 10/11. **No Python installation required.**
-3. **Full portable Windows bundle:** `MapModelTools-v0.1.0-win64-Suite.zip`
+2. **Standalone Windows app (single EXE):** `MapModelTools-v0.2.0-win64-GUI.exe`
+   - Double-click to run the visual converter and `.map` validator on Windows 10/11. **No Python installation required.**
+3. **Full portable Windows bundle:** `MapModelTools-v0.2.0-win64-Suite.zip`
    - Extract anywhere. Contains the standalone GUI (`MapModelTools-GUI.exe`), all command-line converters (`obj2map.exe`, `blend2map.exe`, `map2obj.exe`, `bsp2obj.exe`, `bsp2map.exe`, `mapmodeltools.exe`), the Blender plugin ZIP, and this guide.
 
 ---
@@ -41,17 +41,17 @@ From the [GitHub Releases](https://github.com/the-boiler-room/mapmodeltools/rele
 
 ### Where to find the tools in Blender
 
-Once enabled, MapModelTools adds four places in the Blender UI:
+Once enabled, MapModelTools adds five entry points in the Blender UI:
 
-- **Import:** `File -> Import -> Kingpin / Quake 2 (.map)` and `File -> Import -> Kingpin / Quake 2 (.bsp)`
-- **Export:** `File -> Export -> Kingpin / Quake 2 (.map)` and `File -> Export -> Kingpin / Quake 2 (.bsp)`
+- **Import / Export:** `File -> Import / Export -> Kingpin / Quake 2 (.map / .bsp)`
+- **Add Entity Menu (`Shift+A`):** `Kingpin / Q2 Entity` to spawn spawns, lights, lightflares, Bagman/Crash objectives, weapons, speakers, and more (or search all 150–300+ classes)
 - **3D Viewport Sidebar (`N` key) -> `MapModelTools` tab:**
-  - Set **Target Engine** (`Kingpin` or `Quake 2`) and **Map Format** (`Valve 220` or `Standard Q2`).
-  - Set **Game / Textures Folder** so Blender loads loose textures and `pak*.pak` textures cleanly and exports matching UV scale.
-  - Edit `worldspawn` lighting keys (`_minlight`, `_minlight_color`, `sky`, `_sunlight`, fog, etc.) — importing a `.map` or `.bsp` fills these in automatically so re-exporting keeps your lighting intact.
-  - Choose per-object brush conversion mode (`Auto`, `Convex`, `Concave Decompose`, `Thicken Shell`, `Terrain Prism`, or `Convex Hull`) and generate quick `PlayerClip` hulls.
+  - **MapModelTools (Kingpin / Q2):** Quick Import/Export/Build/Compile & Play/Fast Entity Patch (`bsputil`), viewport target/bounds overlays, TrenchBroom visibility filters (`Clip`, `Trig`, `Hint`, `Sky`, `Ents`), engine/FGD/grid setup, and full collapsible **Worldspawn Properties**.
+  - **Entity & Brush Inspector:** Searchable class picker, spawnflags & appearflags checkboxes, typed entity properties, collapsible `ericw-tools 2.0` compiler keys (`_phong*`, `_shadow*`, `_minlight*`, `_dirt`, `_bounce`, `_light_alpha`, etc.), and raw `+`/`-` Key-Values (works on Mesh, Empty, and Light objects).
+  - **Face & UV Inspector (Edit Mode):** Browse and assign textures straight from loose `textures/` or `pak*.pak` archives, toggle TrenchBroom UV Lock, World Box Project, Align to Active Face, Fit 1×1/U/V, Texel Nudge, Aim Flow (`+U`), set per-face light `value`, and toggle all 32 Content and 32 Surface flags per face.
+  - **Level Tools & Validator:** Spawn entities, Link Target -> Targetname, add Origin Pivot / PlayerClip Hull / Anti-Snag Glide Skirt / Hint-Skip / AreaPortal / Trigger volumes, spawn a Player Scale Guide, stamp `.map` prefabs at the 3D cursor, load `.pts`/`.lin` leak files, and run pre-flight scene validation.
 - **Material Properties -> `MapModelTools: Kingpin / Q2 Flags`:**
-  - Toggle surface and content flags, custom texture path overrides, light emission value, and one-click presets (such as **Light Fixture (No Sharp Shadows)** using `CONTENTS_WINDOW`, **Glass**, **Clip**, **Water**, and **Ladder**).
+  - Default material texture path, PAK texture browser, presets, surface light value, and all 32 Content and 32 Surface flags.
 
 ### Updating the Blender plugin
 
@@ -59,9 +59,9 @@ Uninstall the old version from **Preferences -> Get Extensions** (or **Add-ons**
 
 ---
 
-## Using the standalone Windows GUI (`MapModelTools-v0.1.0-win64-GUI.exe`)
+## Using the standalone Windows GUI (`MapModelTools-v0.2.0-win64-GUI.exe`)
 
-1. Download **`MapModelTools-v0.1.0-win64-GUI.exe`** (or extract **`MapModelTools-v0.1.0-win64-Suite.zip`** and open `MapModelTools-GUI.exe`).
+1. Download **`MapModelTools-v0.2.0-win64-GUI.exe`** (or extract **`MapModelTools-v0.2.0-win64-Suite.zip`** and open `MapModelTools-GUI.exe`).
 2. Double-click the `.exe` to launch. No Python or extra packages are required.
    - *Windows SmartScreen note:* Because this is an unsigned community tool, Windows may show **"Windows protected your PC"** the first time you run it. Click **More info -> Run anyway**. You can also check the file hash against `SHA256SUMS.txt`.
 3. Choose your **Input File** (`.obj`, `.stl`, `.glb`, `.blend`, `.map`, or `.bsp`) and **Output File** (`.obj`, `.blend`, `.map`, or `.bsp`).
@@ -84,7 +84,7 @@ Uninstall the old version from **Preferences -> Get Extensions** (or **Add-ons**
 
 ## Using the standalone Windows CLI tools (Suite ZIP)
 
-If you downloaded `MapModelTools-v0.1.0-win64-Suite.zip`, extract the folder and open Command Prompt or PowerShell inside it:
+If you downloaded `MapModelTools-v0.2.0-win64-Suite.zip`, extract the folder and open Command Prompt or PowerShell inside it:
 
 ```bat
 REM Convert an OBJ model to a Valve-220 Kingpin .map

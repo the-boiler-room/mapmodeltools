@@ -11,15 +11,15 @@ Includes:
 """
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 bl_info = {
-    "name": "MapModelTools (Kingpin / Quake 2 .map & .bsp Suite)",
+    "name": "MapModelTools (Kingpin / Quake 2 Level Editor & Converter)",
     "author": "The Boiler Room",
-    "version": (0, 1, 0),
+    "version": (0, 2, 0),
     "blender": (3, 6, 0),
-    "location": "File > Import / Export > Kingpin / Quake 2 (.map / .bsp) | 3D View > Sidebar > MapModelTools",
-    "description": "Export clean Valve-220 .map brushes and import Kingpin/Quake 2 .map & .bsp levels with exact UVs, Phong smoothing, and engine flags.",
+    "location": "File > Import / Export > Kingpin / Quake 2 | 3D View > Sidebar > MapModelTools | Shift+A > Kingpin / Q2 Entity",
+    "description": "Full TrenchBroom-parity Kingpin & Quake 2 level authoring in Blender (all brush/face/entity properties, FGD loader, UV tools, overlays, validator) plus bidirectional .map/.bsp/.obj/.blend conversion.",
     "doc_url": "https://github.com/the-boiler-room/mapmodeltools",
     "tracker_url": "https://github.com/the-boiler-room/mapmodeltools/issues",
     "category": "Import-Export",

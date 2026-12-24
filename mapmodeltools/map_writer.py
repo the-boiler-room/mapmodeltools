@@ -11,7 +11,7 @@ from .flags import (
     sanitize_kingpin_flags,
     sanitize_texture_name,
 )
-from .math3d import Vec3, fmt_num
+from .math3d import Vec3, fmt_num, vdot
 from .mesh_decompose import BrushFace, ConvexBrush
 from .uv_valve220 import box_project_uv, valve220_to_standard_q2
 
@@ -65,6 +65,10 @@ def format_brush_face(
         f"( {fmt_num(face.p3[0])} {fmt_num(face.p3[1])} {fmt_num(face.p3[2])} ) "
     )
     if (map_format or "valve220").lower() == "standard":
+        if abs(vdot(uv.u_axis, uv.v_axis)) > 0.05:
+            warns.append(
+                "Standard Q2 format approximates sheared/non-orthogonal Valve-220 UVs; use Valve-220 for exact UV lock."
+            )
         u_off, v_off, rot, su, sv = valve220_to_standard_q2(face.normal, uv, sample_point=face.p1)
         line = (
             f"{pts}{tex} "
@@ -303,6 +307,7 @@ def serialize_map(doc: MapDocument) -> Tuple[str, List[str]]:
     for classname, kv, b_list in doc.brush_entities:
         if not b_list:
             continue
+        is_fg = (classname or "").strip().lower() == "func_group"
         lines.append("{")
         lines.append(f'"classname" "{_sanitize_kv_token(classname)}"')
         any_smooth = any(b.smooth and b.phong_angle > 0.0 for b in b_list)
@@ -315,9 +320,11 @@ def serialize_map(doc: MapDocument) -> Tuple[str, List[str]]:
                 continue
             lines.append(f'"{_sanitize_kv_token(k)}" "{_sanitize_kv_token(v)}"')
         for b in b_list:
+            # func_group merges into worldspawn at compile time -> structural unless CONTENTS_DETAIL is set!
+            is_struct = is_fg and (not any((f.contents & CONTENTS_DETAIL) for f in b.faces))
             lines.append("{")
             for f in b.faces:
-                fl, fw = format_brush_face(f, game=doc.game, map_format=mfmt, is_structural=False)
+                fl, fw = format_brush_face(f, game=doc.game, map_format=mfmt, is_structural=is_struct)
                 _add_warns(fw)
                 lines.append(fl)
             lines.append("}")

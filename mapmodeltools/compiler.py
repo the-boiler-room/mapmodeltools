@@ -47,8 +47,8 @@ def find_ericw_tools(explicit_dir: Optional[Path] = None) -> Dict[str, Optional[
     if env_dir:
         search_dirs.append(Path(env_dir))
 
-    out: Dict[str, Optional[Path]] = {"qbsp": None, "vis": None, "light": None}
-    for name in ("qbsp", "vis", "light"):
+    out: Dict[str, Optional[Path]] = {"qbsp": None, "vis": None, "light": None, "bsputil": None}
+    for name in ("qbsp", "vis", "light", "bsputil"):
         found: Optional[Path] = None
         for d in search_dirs:
             for cand in (d / f"{name}.exe", d / name):
@@ -63,6 +63,29 @@ def find_ericw_tools(explicit_dir: Optional[Path] = None) -> Dict[str, Optional[
                 found = Path(on_path)
         out[name] = found
     return out
+
+
+def patch_bsp_entities(
+    bsp_path: Path,
+    entity_lump_text: str,
+    *,
+    tools_dir: Optional[Path] = None,
+) -> CompileReport:
+    """Fast (< 0.5s) entity-only BSP update via ericw-tools `bsputil --replace-entities`."""
+    bsp_p = Path(bsp_path).resolve()
+    if not bsp_p.is_file():
+        return CompileReport(ok=False, bsp_path=bsp_p, error=f"BSP not found: {bsp_p}")
+    tools = find_ericw_tools(tools_dir)
+    if tools.get("bsputil") is None:
+        return CompileReport(ok=False, bsp_path=bsp_p, error="Could not find bsputil (ericw-tools 2.0).")
+    ent_p = bsp_p.with_suffix(".ent")
+    ent_p.write_text(entity_lump_text, encoding="utf-8", newline="\n")
+    cmd = [str(tools["bsputil"]), "--replace-entities", str(ent_p), str(bsp_p)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip().splitlines()
+    if proc.returncode != 0:
+        return CompileReport(ok=False, bsp_path=bsp_p, logs=combined, error=f"bsputil exited with code {proc.returncode}")
+    return CompileReport(ok=True, bsp_path=bsp_p, logs=combined)
 
 
 def compile_map_to_bsp(

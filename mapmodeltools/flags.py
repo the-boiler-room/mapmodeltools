@@ -1,4 +1,4 @@
-"""Kingpin: Life of Crime & Quake 2 content/surface flag bitmasks, presets, and engine safety guards."""
+"""Kingpin: Life of Crime & Quake 2 complete TrenchBroom content/surface flag bitmasks, presets, and safety guards."""
 from __future__ import annotations
 
 import re
@@ -6,33 +6,37 @@ from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
 # ---------------------------------------------------------------------------
-# Content Flags (first trailing integer on each Valve-220 brush face)
+# Content Flags (first trailing integer on each Valve-220 / Standard brush face)
+# Complete parity with TrenchBroom Kingpin & Quake 2 GameConfig.cfg
 # ---------------------------------------------------------------------------
 CONTENTS_SOLID = 0x00000001
-CONTENTS_WINDOW = 0x00000002          # Non-sealing, light-passing (great for shadow-free light fixtures!)
-CONTENTS_AUX = 0x00000004
+CONTENTS_WINDOW = 0x00000002          # Non-sealing, light-passing solid (eliminates harsh lamp shadows!)
+CONTENTS_AUX = 0x00000004             # Non-solid 2-sided compiler preset
 CONTENTS_LAVA = 0x00000008
 CONTENTS_SLIME = 0x00000010
 CONTENTS_WATER = 0x00000020
-CONTENTS_MIST = 0x00000040
+CONTENTS_MIST = 0x00000040            # Non-solid 1-sided (waterfalls, hidden floor caps, visual fog)
 CONTENTS_FENCE = 0x00000080           # Solid movement, bullets pass through, 2-sided
-CONTENTS_PROJECTILECLIP = 0x00004000  # BROKEN IN KINGPIN (causes HOM / acts solid)
-CONTENTS_AREAPORTAL = 0x00008000
+CONTENTS_PROJECTILECLIP = 0x00004000  # Valid in Q2; BROKEN IN KINGPIN (causes HOM / acts solid)
+CONTENTS_AREAPORTAL = 0x00008000      # Portal blocker (culls vis, sound & fx across sealed openings)
 CONTENTS_PLAYERCLIP = 0x00010000
 CONTENTS_MONSTERCLIP = 0x00020000
-CONTENTS_CURRENT_0 = 0x00040000
-CONTENTS_CURRENT_90 = 0x00080000
-CONTENTS_CURRENT_180 = 0x00100000
-CONTENTS_CURRENT_270 = 0x00200000
-CONTENTS_CURRENT_UP = 0x00400000
-CONTENTS_CURRENT_DOWN = 0x00800000
-CONTENTS_ORIGIN = 0x01000000
-CONTENTS_DETAIL = 0x08000000
-CONTENTS_TRANSLUCENT = 0x10000000
+CONTENTS_CURRENT_0 = 0x00040000       # Pushes +X (East, 0 deg)
+CONTENTS_CURRENT_90 = 0x00080000      # Pushes +Y (North, 90 deg)
+CONTENTS_CURRENT_180 = 0x00100000     # Pushes -X (West, 180 deg)
+CONTENTS_CURRENT_270 = 0x00200000     # Pushes -Y (South, 270 deg)
+CONTENTS_CURRENT_UP = 0x00400000      # Pushes +Z (Up)
+CONTENTS_CURRENT_DOWN = 0x00800000    # Pushes -Z (Down)
+CONTENTS_ORIGIN = 0x01000000          # Rotation pivot brush for func_door_rotating / func_rotating
+CONTENTS_MONSTER = 0x02000000         # Engine runtime flag (unused in mapping)
+CONTENTS_CORPSE = 0x04000000          # Engine runtime flag (unused in mapping)
+CONTENTS_DETAIL = 0x08000000          # Non-sealing detail brush (prevents vis bloat)
+CONTENTS_TRANSLUCENT = 0x10000000     # Passes light through brush without opaque shadow blocking
 CONTENTS_LADDER = 0x20000000          # MUST pair with CONTENTS_PLAYERCLIP / SOLID / MIST in Kingpin!
 
 # ---------------------------------------------------------------------------
-# Surface Flags (second trailing integer on each Valve-220 brush face)
+# Surface Flags (second trailing integer on each Valve-220 / Standard brush face)
+# Complete parity with TrenchBroom Kingpin & Quake 2 GameConfig.cfg
 # ---------------------------------------------------------------------------
 SURF_LIGHT = 0x00000001
 SURF_SLICK = 0x00000002
@@ -60,20 +64,32 @@ SURF_METAL_L = 0x01000000
 SURF_SNOW_TIN = 0x02000000            # CRITICAL LEAK TRAP in ericw-tools 2.0 alpha 8+ on structural brushes!
 SURF_TILE = 0x04000000
 SURF_WOOD = 0x08000000
+SURF_REFLECT_FAKE = 0x10000000
+SURF_REFLECT_LIGHT = 0x20000000
 
 CONTENT_FLAG_ITEMS: List[Tuple[str, str, int, str]] = [
+    ("solid", "Solid", CONTENTS_SOLID, "Explicit solid content bit (default for normal brushes)"),
     ("detail", "Detail", CONTENTS_DETAIL, "Non-sealing detail brush (prevents vis bloat)"),
     ("window", "Window", CONTENTS_WINDOW, "Non-sealing light-passing solid (avoids harsh shadows on light fixtures)"),
     ("translucent", "Translucent", CONTENTS_TRANSLUCENT, "Allows light to pass through without casting opaque shadows"),
     ("playerclip", "PlayerClip", CONTENTS_PLAYERCLIP, "Blocks player movement only (projectiles pass)"),
     ("monsterclip", "MonsterClip", CONTENTS_MONSTERCLIP, "Blocks NPCs/monsters only"),
+    ("projectileclip", "ProjectileClip (Q2)", CONTENTS_PROJECTILECLIP, "Blocks projectiles in Q2 (auto-stripped in Kingpin to prevent HOM)"),
+    ("areaportal", "AreaPortal", CONTENTS_AREAPORTAL, "Portal cull brush (blocks vis, sound & fx across openings)"),
     ("water", "Water", CONTENTS_WATER, "Swimmable water volume"),
-    ("mist", "Mist", CONTENTS_MIST, "Non-solid mist/waterfall volume"),
-    ("fence", "Fence", CONTENTS_FENCE, "Solid movement, bullets pass through"),
+    ("mist", "Mist", CONTENTS_MIST, "Non-solid 1-sided volume (waterfalls, hidden floor caps, visual fog)"),
+    ("aux", "Aux (2-Sided Non-Solid)", CONTENTS_AUX, "Non-solid 2-sided compiler preset"),
+    ("fence", "Fence", CONTENTS_FENCE, "Solid movement, bullets pass through, 2-sided"),
     ("lava", "Lava", CONTENTS_LAVA, "Damaging lava volume"),
-    ("slime", "Slime", CONTENTS_SLIME, "Damaging slime volume"),
+    ("slime", "Slime", CONTENTS_SLIME, "Damaging acid/slime volume"),
     ("origin", "Origin", CONTENTS_ORIGIN, "Rotation pivot brush for rotating entities"),
     ("ladder", "Ladder", CONTENTS_LADDER, "Climbable ladder (auto-paired with PlayerClip for Kingpin)"),
+    ("current_0", "Current 0 (East +X)", CONTENTS_CURRENT_0, "Liquid/conveyor current pushing +X (0 deg)"),
+    ("current_90", "Current 90 (North +Y)", CONTENTS_CURRENT_90, "Liquid/conveyor current pushing +Y (90 deg)"),
+    ("current_180", "Current 180 (West -X)", CONTENTS_CURRENT_180, "Liquid/conveyor current pushing -X (180 deg)"),
+    ("current_270", "Current 270 (South -Y)", CONTENTS_CURRENT_270, "Liquid/conveyor current pushing -Y (270 deg)"),
+    ("current_up", "Current Up (+Z)", CONTENTS_CURRENT_UP, "Liquid current pushing upward (+Z)"),
+    ("current_dn", "Current Down (-Z)", CONTENTS_CURRENT_DOWN, "Liquid current pushing downward (-Z)"),
 ]
 
 SURFACE_FLAG_ITEMS: List[Tuple[str, str, int, str]] = [
@@ -92,14 +108,19 @@ SURFACE_FLAG_ITEMS: List[Tuple[str, str, int, str]] = [
     ("hint", "Hint", SURF_HINT, "Forces vis portal split plane"),
     ("skip", "Skip", SURF_SKIP, "Stripped at compile time (pair with Hint)"),
     ("specular", "Specular", SURF_SPECULAR, "Reflects lightflare entities"),
-    ("concrete", "Step: Concrete", SURF_CONCRETE, "Pavement/concrete footstep audio"),
-    ("metal", "Step: Metal", SURF_METAL, "Heavy metal footstep audio"),
-    ("metal_l", "Step: Metal Light", SURF_METAL_L, "Light metal footstep audio"),
-    ("wood", "Step: Wood", SURF_WOOD, "Wood footstep audio"),
-    ("tile", "Step: Tile", SURF_TILE, "Marble/tile footstep audio"),
-    ("gravel", "Step: Gravel", SURF_GRAVEL, "Gravel footstep audio"),
-    ("fabric", "Step: Fabric", SURF_FABRIC, "Carpet/rug footstep audio"),
-    ("water_step", "Step: Water", SURF_WATER, "Water splash footstep audio"),
+    ("diffuse", "Diffuse", SURF_DIFFUSE, "Legacy Kingpin diffuse surface flag"),
+    ("mirror", "Mirror", SURF_MIRROR, "Legacy Kingpin mirror surface flag"),
+    ("reflect_fake", "Reflect Fake", SURF_REFLECT_FAKE, "Kingpin fake reflection surface flag"),
+    ("reflect_light", "Reflect Light", SURF_REFLECT_LIGHT, "Kingpin light reflection surface flag"),
+    ("concrete", "Step: Concrete", SURF_CONCRETE, "Pavement/concrete footstep & impact audio"),
+    ("metal", "Step: Metal", SURF_METAL, "Heavy metal footstep & impact audio"),
+    ("metal_l", "Step: Metal Light", SURF_METAL_L, "Light metal footstep & impact audio"),
+    ("tin", "Step: Tin (Detail Only!)", SURF_SNOW_TIN, "Tin audio — WARNING: auto-stripped on structural brushes (ericw leak trap)"),
+    ("wood", "Step: Wood", SURF_WOOD, "Wood footstep & impact audio"),
+    ("tile", "Step: Tile", SURF_TILE, "Marble/tile footstep & impact audio"),
+    ("gravel", "Step: Gravel", SURF_GRAVEL, "Gravel footstep & impact audio"),
+    ("fabric", "Step: Fabric", SURF_FABRIC, "Carpet/rug footstep & impact audio"),
+    ("water_step", "Step: Water", SURF_WATER, "Water splash footstep & impact audio"),
 ]
 
 
@@ -140,8 +161,8 @@ KINGPIN_MATERIAL_PRESETS: Dict[str, MaterialPreset] = {
     "GLASS_LIT": MaterialPreset(
         "GLASS_LIT",
         "Lit Glass Window (MH11+/KPX)",
-        "Translucent reflective glass that passes sunlight and receives world lightmaps",
-        CONTENTS_TRANSLUCENT | CONTENTS_DETAIL,
+        "Translucent reflective glass (WINDOW + TRANSLUCENT + DETAIL) that passes sunlight and receives world lightmaps",
+        CONTENTS_WINDOW | CONTENTS_TRANSLUCENT | CONTENTS_DETAIL,
         SURF_WNDW33 | SURF_TRANSLIGHT,
     ),
     "ALPHA_LIT": MaterialPreset(
@@ -158,11 +179,34 @@ KINGPIN_MATERIAL_PRESETS: Dict[str, MaterialPreset] = {
         CONTENTS_WATER | CONTENTS_TRANSLUCENT,
         SURF_WARP | SURF_TRANS66 | SURF_WATER,
     ),
+    "WATERFALL_MIST": MaterialPreset(
+        "WATERFALL_MIST",
+        "Non-Swimmable Waterfall (Mist)",
+        "Flowing warped mist surface players cannot swim up (CONTENTS_MIST)",
+        CONTENTS_MIST | CONTENTS_DETAIL,
+        SURF_WARP | SURF_FLOWING | SURF_TRANS66 | SURF_WATER,
+    ),
+    "FENCE_GRATE": MaterialPreset(
+        "FENCE_GRATE",
+        "Shoot-Through Fence / Grate",
+        "Solid to movement while bullets pass through (CONTENTS_FENCE + lit alpha)",
+        CONTENTS_FENCE | CONTENTS_DETAIL,
+        SURF_ALPHA | SURF_TRANSLIGHT | SURF_METAL_L,
+    ),
     "PLAYERCLIP": MaterialPreset(
         "PLAYERCLIP",
         "PlayerClip (Anti-Snag)",
         "Invisible player collision brush (projectiles & bullets pass)",
         CONTENTS_PLAYERCLIP,
+        SURF_NODRAW,
+        0,
+        "common/0_clip",
+    ),
+    "MONSTERCLIP": MaterialPreset(
+        "MONSTERCLIP",
+        "MonsterClip (AI Barrier)",
+        "Blocks AI/NPC pathing while players and bullets pass freely",
+        CONTENTS_MONSTERCLIP,
         SURF_NODRAW,
         0,
         "common/0_clip",
@@ -175,6 +219,51 @@ KINGPIN_MATERIAL_PRESETS: Dict[str, MaterialPreset] = {
         SURF_NODRAW,
         0,
         "common/0_clip",
+    ),
+    "TRIGGER": MaterialPreset(
+        "TRIGGER",
+        "Trigger Volume",
+        "Invisible trigger brush face for trigger_* entities",
+        0,
+        SURF_NODRAW,
+        0,
+        "common/0_trigger",
+    ),
+    "ORIGIN": MaterialPreset(
+        "ORIGIN",
+        "Rotation Origin Pivot",
+        "Marks rotation pivot center for func_door_rotating / func_rotating",
+        CONTENTS_ORIGIN,
+        SURF_NODRAW,
+        0,
+        "common/0_origin",
+    ),
+    "AREAPORTAL": MaterialPreset(
+        "AREAPORTAL",
+        "AreaPortal Blocker",
+        "Seals vis, audio & effects across a doorway or sub-floor pit",
+        CONTENTS_AREAPORTAL,
+        SURF_NODRAW,
+        0,
+        "common/0_areaportal",
+    ),
+    "HINT": MaterialPreset(
+        "HINT",
+        "VIS Hint Plane",
+        "Forces a clean BSP/vis portal split plane (pair other faces with Skip)",
+        0,
+        SURF_HINT | SURF_NODRAW,
+        0,
+        "common/0_hint",
+    ),
+    "SKIP": MaterialPreset(
+        "SKIP",
+        "Compiler Skip Face",
+        "Stripped completely at compile time (used on non-hint faces of Hint brushes)",
+        0,
+        SURF_SKIP | SURF_NODRAW,
+        0,
+        "common/0_skip",
     ),
     "SKY": MaterialPreset(
         "SKY",
@@ -199,19 +288,27 @@ KINGPIN_MATERIAL_PRESETS: Dict[str, MaterialPreset] = {
 _SAFE_TEX_RE = re.compile(r"[^a-z0-9_/]+")
 
 
+def to_i32(val: int) -> int:
+    """Pack an unsigned 32-bit flag bitmask safely into Blender's signed int32 storage."""
+    u = int(val) & 0xFFFFFFFF
+    return u - 0x100000000 if (u & 0x80000000) else u
+
+
+def to_u32(val: int) -> int:
+    """Unpack Blender's signed int32 storage back to an unsigned 32-bit flag bitmask."""
+    return int(val) & 0xFFFFFFFF
+
+
 def sanitize_texture_name(name: str, default: str = "common/0_default") -> str:
     """Normalize a texture path to Kingpin's strict lowercase/no-space/no-hyphen convention."""
     raw = (name or "").strip().replace("\\", "/")
     if not raw:
         return default
-    # Strip common image extensions if someone dragged a filename straight into material name
     for ext in (".tga", ".png", ".jpg", ".jpeg", ".wal", ".pcx", ".bmp", ".dds", ".webp"):
         if raw.lower().endswith(ext):
             raw = raw[: -len(ext)]
             break
-    # Strip Blender duplicate suffix like ".001" if present at end
     raw = re.sub(r"\.\d{3}$", "", raw)
-    # Strip leading "main/textures/" or "textures/" if present
     low = raw.lower().lstrip("/")
     for prefix in ("main/textures/", "textures/"):
         if low.startswith(prefix):
@@ -223,7 +320,6 @@ def sanitize_texture_name(name: str, default: str = "common/0_default") -> str:
     low = re.sub(r"_{2,}", "_", low)
     if not low:
         return default
-    # COM_Parse token limit guard (<= 63 chars safe for Q2/Kingpin texinfo char[32] / [64])
     if len(low) > 56:
         parts = low.split("/")
         if len(parts) >= 2:

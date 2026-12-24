@@ -12,6 +12,7 @@ from .cli import find_blender_executable
 from .compiler import find_ericw_tools
 from .converter import ConvertOptions, convert_file
 from .textures import auto_detect_gamedir
+from .validator import validate_map_file
 
 
 class MapModelToolsApp(tk.Tk):
@@ -173,7 +174,9 @@ class MapModelToolsApp(tk.Tk):
         act_row = ttk.Frame(main)
         act_row.pack(fill=tk.X, pady=(0, 8))
         self.convert_btn = ttk.Button(act_row, text="Convert", command=self._start_convert)
-        self.convert_btn.pack(side=tk.LEFT, padx=(0, 10))
+        self.convert_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self.validate_btn = ttk.Button(act_row, text="Validate .map", command=self._run_validate_map)
+        self.validate_btn.pack(side=tk.LEFT, padx=(0, 10))
         self.status_lbl = ttk.Label(act_row, text="Ready — supports OBJ, BLEND, MAP, and BSP in any direction.")
         self.status_lbl.pack(side=tk.LEFT)
 
@@ -334,6 +337,26 @@ class MapModelToolsApp(tk.Tk):
                 self.after(0, lambda: self._finish(False, str(exc)))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _run_validate_map(self) -> None:
+        src = self.in_path.get().strip()
+        if not src or not Path(src).is_file():
+            messagebox.showwarning("Missing file", "Select a .map file as input first.")
+            return
+        p = Path(src)
+        if p.suffix.lower() != ".map":
+            messagebox.showwarning("Not a .map file", "Pre-flight validation runs on .map files.")
+            return
+        rep = validate_map_file(p, game=self.game.get())
+        self.log_box.configure(state=tk.NORMAL)
+        self.log_box.delete("1.0", tk.END)
+        self.log_box.insert(tk.END, f"=== Validate {p.name} ({self.game.get()}) ===\n{rep.summary()}\n")
+        for iss in rep.issues:
+            tag = f" [{iss.object_name}]" if iss.object_name else ""
+            self.log_box.insert(tk.END, f"  [{iss.severity}] {iss.code}{tag}: {iss.message}\n")
+        self.log_box.see(tk.END)
+        self.log_box.configure(state=tk.DISABLED)
+        self.status_lbl.configure(text=rep.summary())
 
     def _finish(self, ok: bool, summary: str) -> None:
         self._busy = False
